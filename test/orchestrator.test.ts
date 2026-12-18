@@ -477,3 +477,46 @@ test('pocock flow: planning without a spec file fails clearly; re-plan resets th
   assert.equal(t('PK-2').status, 'failed');
   assert.match(t('PK-2').statusReason!, /no spec was written/);
 });
+
+test('context includes the parent, sibling tickets and commits mentioning them in every configured repository', async () => {
+  const { orch, drain, t, cfg, dir } = setup([
+    { key: 'P-1', summary: 'Export epic', onBoard: false },
+    { key: 'C-1', summary: 'Export UI', parent: 'P-1' },
+    { key: 'C-2', summary: 'Export API', parent: 'P-1', status: 'Done', statusCategory: 'done', description: 'GET /exports returns CSV' },
+    { key: 'C-3', summary: 'Export job', parent: 'P-1', onBoard: false },
+  ]);
+  const backend = makeRepo(dir, 'backend');
+  const commit = (msg: string) => execFileSync('git', ['commit', '-q', '--allow-empty', '-m', msg], { cwd: backend });
+  commit('C-2: add GET /exports');
+  commit('C-12: unrelated ticket with a similar key');
+  execFileSync('git', ['branch', 'C-3-export-job'], { cwd: backend });
+  cfg.repositories.push({ name: 'backend', path: backend, baseBranch: 'main', match: {} } as any);
+  cfg.defaultRepository = 'repo';
+  orch.pause();
+  await orch.sync();
+  await orch.workOn('C-1');
+  await drain();
+  assert.ok(t('C-1').contextCollectedAt);
+  const ctx = join(cfg.dataDir, 'tickets', 'C-1', 'context');
+  const ticket = readFileSync(join(ctx, 'ticket.md'), 'utf8');
+  assert.match(ticket, /## Parent and siblings/);
+  assert.match(ticket, /\*\*C-2\*\* Export API _\(status: Done\)_ → `context\/siblings\/C-2\.md`/);
+  assert.doesNotMatch(ticket, /\*\*C-1\*\* Export UI/, 'the ticket itself is not its own sibling');
+  assert.match(readFileSync(join(ctx, 'siblings', 'C-2.md'), 'utf8'), /GET \/exports returns CSV/);
+  assert.ok(existsSync(join(ctx, 'linked', 'P-1.md')), 'parent fetched');
+  assert.match(ticket, /## Code changes\n\n1 commit\(s\)/);
+  const changes = readFileSync(join(ctx, 'changes.md'), 'utf8');
+  assert.match(changes, /## backend[\s\S]*C-3-export-job[\s\S]*Commits mentioning these tickets \(1\)[\s\S]*C-2: add GET \/exports/);
+  assert.match(changes, /Recent commits on main \(3\)[\s\S]*C-12: unrelated/);
+  const mentioned = changes.split('## backend')[1].split('### Recent commits')[0];
+  assert.doesNotMatch(mentioned, /C-12/, 'C-12 must not match C-1 or C-2');
+});
+
+test('code change collection can be turned off', async () => {
+  const { orch, drain, cfg } = setup([{ key: 'NH-1', summary: 'x' }], () => ({}), { git: { changeHistoryDays: 0 } });
+  orch.pause();
+  await orch.sync();
+  await orch.workOn('NH-1');
+  await drain();
+  assert.equal(existsSync(join(cfg.dataDir, 'tickets', 'NH-1', 'context', 'changes.md')), false);
+});

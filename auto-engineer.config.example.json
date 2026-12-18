@@ -14,7 +14,9 @@
     ],
     "maxAttachmentMB": 10,
     "fetchLinkedIssues": true,
-    "fetchConfluencePages": true
+    "fetchConfluencePages": true,
+    "fetchSiblings": true,
+    "maxSiblings": 30
   },
 
   "repositories": [
@@ -37,7 +39,9 @@
     "useWorktrees": false,
     "branchTemplate": "{key}",
     "stackOnDependencies": true,
-    "commitAfterVerify": true
+    "commitAfterVerify": true,
+    "changeHistoryDays": 90,
+    "maxHistoryCommits": 30
   },
 
   "claude": {

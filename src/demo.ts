@@ -17,6 +17,8 @@ export interface FakeIssueSpec {
   comments?: { author: string; text: string }[];
   attachments?: { filename: string; content: string }[];
   onBoard?: boolean;
+  /** Parent issue key (epic or story above a subtask). */
+  parent?: string;
 }
 
 export class FakeJira implements JiraApi {
@@ -42,6 +44,7 @@ export class FakeJira implements JiraApi {
         created: '2026-12-01T10:00:00.000+0000',
         updated: '2026-12-10T10:00:00.000+0000',
         description: adf(s.description ?? `Implement: ${s.summary}`),
+        ...(s.parent ? { parent: { key: s.parent, fields: { summary: this.issues.get(s.parent)?.summary ?? '' } } } : {}),
         customfield_100: adf('Given the feature, when used, then it works.'),
         attachment: (s.attachments ?? []).map((a, i) => ({ id: String(i + 1), filename: a.filename, mimeType: 'text/plain', size: a.content.length, content: `${this.baseUrl}/att/${s.key}/${i}` })),
         issuelinks: (s.blockedBy ?? []).map((b) => ({
@@ -67,6 +70,11 @@ export class FakeJira implements JiraApi {
   }
   async remoteLinks(): Promise<JiraRemoteLink[]> {
     return [];
+  }
+  async searchIssues(jql: string, _fields: string[], max: number): Promise<JiraIssue[]> {
+    this.calls.push(`search:${jql}`);
+    const parent = jql.match(/parent\s*=\s*"?([\w-]+)"?/i)?.[1];
+    return [...this.issues.values()].filter((s) => parent && s.parent === parent).slice(0, max).map((s) => this.toIssue(s));
   }
   async download(url: string): Promise<Buffer | null> {
     const [, , key, i] = new URL(url).pathname.split('/');

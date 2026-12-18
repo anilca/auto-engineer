@@ -38,6 +38,9 @@ export interface Config {
     maxAttachmentMB: number;
     fetchLinkedIssues: boolean;
     fetchConfluencePages: boolean;
+    /** Also read the parent's other children (sibling tickets). */
+    fetchSiblings: boolean;
+    maxSiblings: number;
   };
   repositories: RepositoryConfig[];
   defaultRepository?: string;
@@ -48,6 +51,13 @@ export interface Config {
     branchTemplate: string;
     /** Base a dependent ticket's branch on its (single) dependency's branch. */
     stackOnDependencies: boolean;
+    /**
+     * Commits from the last N days in every configured repository are written to context/changes.md:
+     * commits that mention the ticket, its parent, siblings or linked issues, plus recent commits on each base branch. 0 = off.
+     */
+    changeHistoryDays: number;
+    /** Most commits listed per repository and section in changes.md. */
+    maxHistoryCommits: number;
     commitAfterVerify: boolean;
   };
   claude: {
@@ -100,8 +110,10 @@ const DEFAULTS = {
     maxAttachmentMB: 10,
     fetchLinkedIssues: true,
     fetchConfluencePages: true,
+    fetchSiblings: true,
+    maxSiblings: 30,
   },
-  git: { useWorktrees: false, branchTemplate: '{key}', stackOnDependencies: true, commitAfterVerify: true },
+  git: { useWorktrees: false, branchTemplate: '{key}', stackOnDependencies: true, commitAfterVerify: true, changeHistoryDays: 90, maxHistoryCommits: 30 },
   claude: {
     command: 'claude',
     permissionMode: 'acceptEdits',

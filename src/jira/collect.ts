@@ -7,6 +7,8 @@ export interface CollectOptions {
   maxAttachmentMB: number;
   fetchLinkedIssues: boolean;
   fetchConfluencePages: boolean;
+  fetchSiblings?: boolean;
+  maxSiblings?: number;
 }
 
 export interface CollectResult {
@@ -15,6 +17,8 @@ export interface CollectResult {
   files: string[];
   warnings: string[];
   updated: string;
+  /** Keys of the parent, siblings, subtasks and linked issues (used to find related commits). */
+  relatedKeys: string[];
 }
 
 const STANDARD_FIELDS_SHOWN = new Set([
@@ -158,6 +162,32 @@ export async function collectTicketContext(jira: JiraApi, key: string, ticketDir
     for (const s of subtasks) md.push(`- ${s.key} ${s.fields?.summary ?? ''} _(status: ${s.fields?.status?.name ?? '?'})_`);
   }
 
+  // Siblings: the parent's other children (same epic or same story).
+  const siblingKeys: string[] = [];
+  if (f.parent && opts.fetchSiblings !== false) {
+    try {
+      const max = opts.maxSiblings ?? 30;
+      const siblings = (await jira.searchIssues(`parent = "${f.parent.key}" ORDER BY Rank ASC`, ['summary', 'status', 'issuetype', 'assignee', 'description', 'updated'], max + 1))
+        .filter((s) => s.key !== key).slice(0, max);
+      md.push('', `## Parent and siblings`, '', `- Parent: **${f.parent.key}** ${f.parent.fields?.summary ?? ''}${opts.fetchLinkedIssues ? ` → \`context/linked/${safeName(f.parent.key)}.md\`` : ''}`);
+      if (siblings.length) {
+        mkdirSync(join(dir, 'siblings'), { recursive: true });
+        md.push(`- Other tickets under ${f.parent.key} (${siblings.length}):`);
+      }
+      for (const sib of siblings) {
+        siblingKeys.push(sib.key);
+        const sf = sib.fields;
+        const file = join('siblings', `${safeName(sib.key)}.md`);
+        const sd = adfToMarkdown(sf.description);
+        writeFileSync(join(dir, file), [...issueHeader(sib, jira.baseUrl), `- **Relation to ${key}:** sibling (both under ${f.parent.key})`, '', '## Description', '', sd.markdown || '_(empty)_'].join('\n') + '\n');
+        files.push(file);
+        md.push(`  - **${sib.key}** ${sf.summary ?? ''} _(status: ${sf.status?.name ?? '?'})_ → \`context/${file}\``);
+      }
+    } catch (e) {
+      warnings.push(`sibling tickets: ${(e as Error).message}`);
+    }
+  }
+
   // Remote links (Confluence, GitHub, Figma, ...).
   try {
     const remote = await jira.remoteLinks(key);
@@ -224,5 +254,6 @@ export async function collectTicketContext(jira: JiraApi, key: string, ticketDir
 
   const ticketFile = join(dir, 'ticket.md');
   writeFileSync(ticketFile, md.join('\n') + '\n');
-  return { dir, ticketFile, files, warnings, updated: f.updated ?? '' };
+  const relatedKeys = [...new Set([...related.keys(), ...siblingKeys, ...subtasks.map((x) => x.key as string)])].filter((k) => k !== key);
+  return { dir, ticketFile, files, warnings, updated: f.updated ?? '', relatedKeys };
 }

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Config } from './config.ts';
 import type { AgentStage, Question, Stage, Ticket, TicketStatus } from './types.ts';
@@ -6,6 +6,7 @@ import { STAGES, isUserAnswer } from './types.ts';
 import { Store, now } from './store.ts';
 import type { JiraApi, JiraIssue } from './jira/client.ts';
 import { collectTicketContext } from './jira/collect.ts';
+import { collectCodeChanges } from './history.ts';
 import { computePlan, extractDependencies } from './deps.ts';
 import type { AgentRunner } from './agent/runner.ts';
 import { contextExplorationPath, contextSpecPath, relatedRepositories, stagePrompt, systemPrompt } from './agent/prompts.ts';
@@ -279,6 +280,12 @@ export class Orchestrator {
 
   private async runContext(key: string): Promise<void> {
     const res = await collectTicketContext(this.jira, key, this.ticketDir(key), this.cfg.jira);
+    if (this.cfg.git.changeHistoryDays > 0) {
+      const h = await collectCodeChanges(this.cfg.repositories, key, res.relatedKeys, res.dir, { days: this.cfg.git.changeHistoryDays, maxCommits: this.cfg.git.maxHistoryCommits });
+      appendFileSync(res.ticketFile, `\n## Code changes\n\n${h.relatedCommits} commit(s) in the configured repositories mention this ticket or a related one; recent base-branch commits too → \`context/changes.md\`\n`);
+      res.files.push('changes.md');
+      res.warnings.push(...h.warnings);
+    }
     this.writeAnswers(key);
     for (const w of res.warnings) this.store.log('warn', w, key);
     this.store.transition(key, 'explore', 'pending', `context collected (${res.files.length} file(s), ${res.warnings.length} warning(s))`, {

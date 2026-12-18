@@ -53,7 +53,10 @@ Hard rules:
 Ticket ${t.key}: ${t.summary}
 Ticket context directory: ${contextDir}
   - ticket.md: description, all comments, custom fields, attachments list, links
-  - linked/*.md: linked issues and parent; confluence/*.md: referenced Confluence pages; attachments/: raw files (images can be read)
+  - linked/*.md: linked issues and parent; siblings/*.md: the parent's other tickets (related work, possibly done or in progress)
+  - confluence/*.md: referenced Confluence pages; attachments/: raw files (images can be read)
+  - changes.md: branches and commits in every configured repository that mention this ticket or a related one, and recent
+    commits on each base branch. Check it for work already done (e.g. a sibling's API change you must build on) before planning.
   - answers.md (if present): the user's answers to earlier questions and notes — these are authoritative.
   - exploration.md / spec.md (once written): planning files. They stay outside the repository and are never committed.${relatedBlock(cfg, t)}`;
 }

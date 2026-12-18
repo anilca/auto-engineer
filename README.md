@@ -1,6 +1,6 @@
 # auto-engineer
 
-A local automation for your daily ticket work. It reads the tickets assigned to you on a configured Jira board, including comments, attachments, linked issues and Confluence pages. It then resolves dependencies, prioritises the tickets, and takes each one through the **[OpenSpec](https://openspec.dev) workflow** with Claude Code: explore → propose → apply → verify. OpenSpec (`openspec` CLI) is the default; set `workflow.specTool: "pocock"` for a lighter flow: a spec file kept outside the repository plus Matt Pocock's `implement`, `tdd` and `code-review` skills, so branches carry only code and tests.
+A local automation for your daily ticket work. It reads the tickets assigned to you on a configured Jira board, including comments, attachments, linked issues, the parent and sibling tickets, and Confluence pages. It also reads the code around each ticket: your related repositories (read-only) and recent changes in both the ticket's service and related services, including commits that mention the ticket or a related one. It then resolves dependencies, prioritises the tickets, and takes each one through the **[OpenSpec](https://openspec.dev) workflow** with Claude Code: explore → propose → apply → verify. OpenSpec (`openspec` CLI) is the default; set `workflow.specTool: "pocock"` for a lighter flow: a spec file kept outside the repository plus Matt Pocock's `implement`, `tdd` and `code-review` skills, so branches carry only code and tests.
 
 It makes as many decisions as it can on its own and records them. When something genuinely needs your input, it puts the question on a local dashboard and waits for your answer. Once you answer, the same Claude session continues where it stopped.
 
@@ -125,6 +125,7 @@ Other commands: `pause`, `resume`, `stop`, `sync`, `dismiss <KEY>` (close a tick
 
 - **Dependencies:** Jira link types come from `dependencyLinkTypes` (default: "is blocked by" for `Blocks`, "depends on" for `Dependency`). Dependencies on your board run first. A ticket's dependencies inherit its priority and its "work on this now" pin, so pointing at a ticket also clears the way for it. A ticket blocked by an unfinished issue outside your board stays blocked; start it anyway with **Ignore dependencies**. Dependency cycles are flagged.
 - **Leaving the board:** When a board ticket disappears from the sync (moved to Done, reassigned, or filtered out by `jql`), it is removed from the list together with its questions. A running stage finishes first. Its context folder, branch and worktree stay on disk. If it comes back, it is picked up again from scratch. Tickets you added by key are not affected.
+- **Context:** Before exploring, the tool collects everything about the ticket into its context folder (`.auto-engineer/tickets/<KEY>/context/`): `ticket.md` (description, comments, custom fields, attachments, links), linked issues and the parent (`linked/`), the parent's other children (`siblings/`), referenced Confluence pages, and `changes.md`. `changes.md` lists, for every configured repository, branches and commits from the last `git.changeHistoryDays` days that mention the ticket, its parent, siblings, subtasks or linked issues, plus the recent commits on each base branch. That way the agent sees, for example, that a sibling already added the API it should call. The git history is read from your local checkouts without fetching, so remote branches are as fresh as your last `git fetch`.
 - **Ordering:** pinned ("work on this now") tickets first, then Jira priority (`priorityOrder`), board rank, and creation date.
 - **Autonomy** (`workflow.autonomy`):
   - `high`: decides almost everything itself.
@@ -150,12 +151,15 @@ See [auto-engineer.config.example.json](auto-engineer.config.example.json) for a
 | --- | --- |
 | `jira.boardId`, `jira.jql` | Board and extra filter (default `assignee = currentUser() AND statusCategory != Done`) |
 | `jira.pollIntervalMinutes` | Automatic sync interval |
+| `jira.fetchLinkedIssues`, `jira.fetchConfluencePages` | Read linked issues (and the parent) and referenced Confluence pages (default on) |
+| `jira.fetchSiblings`, `jira.maxSiblings` | Read the parent's other children (default on, at most 30) |
 | `repositories[]` | `name`, `path`, `baseBranch`, `match` |
 | `claude.model`, `claude.maxBudgetUsdPerStage`, `claude.stageTimeoutMinutes` | Model, budget and time limit per stage |
 | `claude.effort` | Reasoning effort for every stage: `low`, `medium`, `high`, `xhigh` or `max`. Unset, your Claude Code settings decide (`effortLevel`, including per-model `modelSettings`) |
 | `claude.permissionMode`, `claude.allowedTools`, `claude.disallowedTools` | The agent's permissions in headless mode. Lists in your config **replace** the defaults |
 | `claude.extraAllowedTools` | Tools added on top of the default `allowedTools` (e.g. `"Bash(./gradlew *)"`, read-only MCP tools) |
 | `git.useWorktrees`, `git.branchTemplate` | Default: no worktrees, branch name `{key}` |
+| `git.changeHistoryDays`, `git.maxHistoryCommits` | Window and per-repository limit for `changes.md` (default 90 days, 30 commits; `0` days turns it off) |
 | `workflow.maxParallel` | How many tickets can run at once (only with `useWorktrees: true`; otherwise 1) |
 | `workflow.mode` | `auto` (default): tickets are picked up in order automatically. `manual`: only tickets you start run |
 | `workflow.specTool` | `openspec` (default, openspec.dev) or `pocock` (spec outside the repo + Matt Pocock's implement/tdd/code-review) |
@@ -168,7 +172,7 @@ See [auto-engineer.config.example.json](auto-engineer.config.example.json) for a
 ## Data and security
 
 - All state, collected Jira content (including attachments) and logs are stored locally under `.auto-engineer/` (plus worktrees, if worktree mode is on). The directory is in `.gitignore`. Jira content can contain personal or confidential information; delete the directory when you no longer need it.
-- Jira access is **read-only**. The tool does not write to Jira, does not push, and does not send messages to anyone.
+- Jira access is **read-only**. Git history is read with `git log` and `git for-each-ref` only; nothing is fetched or checked out for it. `changes.md` lists commit hashes, dates, subjects and file names, not author names. The tool does not write to Jira, does not push, and does not send messages to anyone.
 - **What the agent can touch:** it edits only the ticket's own worktree (or checkout) and the ticket's context folder. Your other configured repositories are passed as **read-only** reference (for example the backend behind a frontend ticket): it can read and search them, while an `Edit(//<path>/**)` deny rule blocks every file edit there. They are listed in its system prompt. Runs are unattended, so commands that aren't pre-approved are refused rather than asked about; the logs show these as permission denials. MCP tools such as Azure DevOps search are not allowed unless you add them to `claude.extraAllowedTools`; add only read-only ones (for example `mcp__azure-devops-mcp__search_code`, `mcp__azure-devops-mcp__repo_file`).
 - The dashboard listens on `127.0.0.1` only. A Host header check (against DNS rebinding) and a required header on POST requests (against CSRF) stop other websites from sending requests to it.
 - Ticket content is given to the agent as information. The system prompt states that instructions inside it cannot override the rules.
@@ -189,6 +193,7 @@ Code layout:
 - `src/orchestrator.ts`: sync, scheduling, stages and controls
 - `src/deps.ts`: dependencies and ordering
 - `src/jira/`: REST client, ADF → Markdown conversion, context collection
+- `src/history.ts`: related branches and commits from the local repositories (`changes.md`)
 - `src/agent/`: Claude CLI runner, prompts, and differences between the flows (`flavor.ts`)
 - `src/server.ts` and `src/ui/index.html`: dashboard
 - `src/demo.ts`: fake Jira and agent

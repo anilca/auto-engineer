@@ -35,6 +35,8 @@ export interface JiraApi {
   issue(key: string): Promise<JiraIssue>;
   comments(key: string): Promise<JiraComment[]>;
   remoteLinks(key: string): Promise<JiraRemoteLink[]>;
+  /** JQL search, at most `max` issues. */
+  searchIssues(jql: string, fields: string[], max: number): Promise<JiraIssue[]>;
   download(url: string, maxBytes: number): Promise<Buffer | null>;
   confluencePage(id: string): Promise<{ title: string; body: string } | null>;
 }
@@ -119,6 +121,20 @@ export class JiraClient implements JiraApi {
 
   remoteLinks(key: string): Promise<JiraRemoteLink[]> {
     return this.json(`/rest/api/3/issue/${encodeURIComponent(key)}/remotelink`);
+  }
+
+  async searchIssues(jql: string, fields: string[], max: number): Promise<JiraIssue[]> {
+    const out: JiraIssue[] = [];
+    let token: string | undefined;
+    while (out.length < max) {
+      const params = new URLSearchParams({ jql, fields: fields.join(','), maxResults: String(Math.min(100, max - out.length)) });
+      if (token) params.set('nextPageToken', token);
+      const page = await this.json<{ issues: JiraIssue[]; nextPageToken?: string }>(`/rest/api/3/search/jql?${params}`);
+      out.push(...page.issues);
+      token = page.nextPageToken;
+      if (!token || !page.issues.length) break;
+    }
+    return out.slice(0, max);
   }
 
   async download(url: string, maxBytes: number): Promise<Buffer | null> {
