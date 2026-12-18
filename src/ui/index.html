@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>auto-engineer</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --text: #1d2330; --muted: #677086; --border: #e2e5eb;
+    --accent: #2f5bea; --ok: #1f8a4c; --warn: #b7791f; --err: #c53030; --info: #2b6cb0; --idle: #8a93a6;
+    --chip: #eef1f6; --shadow: 0 1px 2px rgba(16,24,40,.06);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f1218; --panel: #171b23; --text: #e6e9ef; --muted: #98a1b3; --border: #2a303c;
+      --accent: #6b8cff; --ok: #48bb78; --warn: #ecc94b; --err: #fc8181; --info: #63b3ed; --idle: #6b7385; --chip: #222835; --shadow: none; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+  header { position: sticky; top: 0; z-index: 5; background: var(--panel); border-bottom: 1px solid var(--border); padding: 10px 16px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  h1 { font-size: 16px; margin: 0 8px 0 0; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 10px; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { background: var(--chip); border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.danger { color: var(--err); }
+  button:disabled { opacity: .5; cursor: default; }
+  input[type=text], textarea, select { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; }
+  textarea { width: 100%; min-height: 54px; resize: vertical; }
+  .spacer { flex: 1; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; background: var(--chip); font-size: 12px; white-space: nowrap; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--idle); display: inline-block; }
+  main { display: grid; grid-template-columns: minmax(320px, 400px) 1fr; gap: 16px; padding: 16px; align-items: start; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  section.panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px; box-shadow: var(--shadow); min-width: 0; }
+  .muted { color: var(--muted); }
+  .small { font-size: 12px; }
+  .q { border: 1px solid var(--border); border-left: 3px solid var(--idle); border-radius: 8px; padding: 10px; margin-bottom: 10px; }
+  .q.blocking { border-left-color: var(--warn); }
+  .q.answered { opacity: .65; }
+  .q .opts { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+  .q .row { display: flex; gap: 6px; margin-top: 6px; }
+  .q .row textarea { flex: 1; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+  td { padding: 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  tr.ticket { cursor: pointer; }
+  tr.ticket:hover td { background: var(--chip); }
+  tr.selected td { background: var(--chip); }
+  a { color: var(--accent); text-decoration: none; }
+  .key { font-weight: 600; white-space: nowrap; }
+  .stages { display: flex; gap: 3px; align-items: center; }
+  .stage { font-size: 11px; padding: 1px 6px; border-radius: 4px; background: var(--chip); color: var(--muted); white-space: nowrap; }
+  .stage.past { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
+  .stage.cur { color: #fff; }
+  .st-running { background: var(--info); } .st-awaiting_input { background: var(--warn); } .st-blocked { background: var(--idle); }
+  .st-failed { background: var(--err); } .st-interrupted { background: var(--warn); } .st-pending { background: var(--accent); }
+  .st-done { background: var(--ok); } .st-skipped { background: var(--idle); }
+  .badge { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 4px; color: #fff; white-space: nowrap; }
+  .reason { font-size: 12px; color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
+  .activity { font-size: 12px; color: var(--info); margin-top: 2px; font-family: ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
+  .actions { display: flex; gap: 4px; flex-wrap: wrap; }
+  .actions button { font-size: 12px; padding: 2px 8px; }
+  #detail { margin-top: 16px; }
+  #detail .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 1100px) { #detail .grid { grid-template-columns: 1fr; } }
+  pre { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px; max-height: 420px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; margin: 0; }
+  ul.plain { list-style: none; padding: 0; margin: 0; }
+  ul.plain li { padding: 4px 0; border-bottom: 1px dashed var(--border); }
+  .ev-error { color: var(--err); } .ev-warn { color: var(--warn); }
+  .toast { position: fixed; bottom: 16px; right: 16px; background: var(--err); color: #fff; padding: 10px 14px; border-radius: 8px; display: none; max-width: 420px; z-index: 10; }
+  .empty { color: var(--muted); padding: 16px; text-align: center; }
+  details summary { cursor: pointer; color: var(--muted); }
+  .tabs { display: flex; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
+  .tabs button.active { border-color: var(--accent); color: var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <h1>⚙️ auto-engineer</h1>
+  <span id="runState" class="pill"><span class="dot"></span><span>…</span></span>
+  <span id="syncState" class="pill small muted"></span>
+  <span id="cost" class="pill small muted"></span>
+  <button id="btnPause">Pause</button>
+  <button id="btnResume" class="primary">Resume</button>
+  <button id="btnStop" class="danger" title="Interrupts running stages immediately; they continue where they left off when you resume">Stop</button>
+  <button id="btnSync">Sync Jira</button>
+  <span class="spacer"></span>
+  <form id="workForm" style="display:flex;gap:6px;align-items:center">
+    <input id="workKey" type="text" placeholder="ABC-123" size="10" aria-label="Ticket key">
+    <label class="small muted"><input id="workPreempt" type="checkbox"> interrupt current</label>
+    <button class="primary" type="submit">Work on this now</button>
+  </form>
+</header>
+
+<main>
+  <section class="panel" id="questionsPanel">
+    <h2>Questions <span id="qCount"></span></h2>
+    <div id="questions"></div>
+  </section>
+
+  <div style="min-width:0">
+    <section class="panel">
+      <h2>Tickets</h2>
+      <div style="overflow-x:auto"><table>
+        <thead><tr><th>#</th><th>Ticket</th><th>Stage</th><th>Status</th><th></th></tr></thead>
+        <tbody id="tickets"></tbody>
+      </table></div>
+    </section>
+    <section class="panel" id="detail" hidden></section>
+    <section class="panel" style="margin-top:16px">
+      <details><summary>Event log</summary><ul class="plain small" id="events" style="margin-top:8px"></ul></details>
+    </section>
+  </div>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+const STAGES = ['context', 'explore', 'plan', 'implement', 'verify', 'done'];
+const STAGE_LABEL = { context: 'Context', explore: 'Explore', plan: 'Plan', implement: 'Implement', verify: 'Verify', done: 'Done' };
+const STATUS_LABEL = { pending: 'queued', running: 'running', awaiting_input: 'needs input', blocked: 'blocked', interrupted: 'interrupted', failed: 'failed', skipped: 'skipped', done: 'done' };
+let state = null, selected = null, logStage = null, logTimer = null;
+const drafts = {};
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ago = (iso) => { if (!iso) return '—'; const s = (Date.now() - Date.parse(iso)) / 1000; return s < 60 ? `${Math.round(s)}s ago` : s < 3600 ? `${Math.round(s / 60)}m ago` : s < 86400 ? `${Math.round(s / 3600)}h ago` : fmtDate(iso); };
+const fmtDate = (iso) => new Date(iso).toLocaleString('en-GB');
+const fmtTime = (iso) => new Date(iso).toLocaleTimeString('en-GB');
+function workNotice(t) {
+  if (!t) return;
+  if (t.status === 'blocked') toast(state?.config.mode === 'manual'
+    ? `${t.key} is blocked: ${t.statusReason}. In manual mode its blockers don't start on their own: start them with ▶ Now, or use "Ignore dependencies".`
+    : `${t.key} is pinned but blocked: ${t.statusReason}. Blockers on your board run first; use "Ignore dependencies" to start it right away.`);
+  else if (t.status === 'awaiting_input') toast(`${t.key} is pinned but is waiting for your answers (see Questions).`);
+}
+function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => (t.style.display = 'none'), 6000); }
+
+async function api(path, body) {
+  const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Auto-Engineer': '1' }, body: JSON.stringify(body ?? {}) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) { toast(data.error || `Error ${res.status}`); throw new Error(data.error); }
+  await refresh();
+  return data;
+}
+
+async function refresh() {
+  try {
+    const res = await fetch('/api/state');
+    state = await res.json();
+    render();
+  } catch (e) { document.querySelector('#runState span:last-child').textContent = 'disconnected'; }
+}
+
+function render() {
+  const r = state.runtime;
+  const running = state.tickets.filter((t) => t.running).length;
+  const rs = document.getElementById('runState');
+  const manual = state.config.mode === 'manual';
+  rs.querySelector('.dot').style.background = manual ? 'var(--info)' : r.paused ? 'var(--warn)' : 'var(--ok)';
+  rs.querySelector('span:last-child').textContent = (manual ? 'Manual mode' : r.paused ? 'Paused' : 'Running') + ` · ${running}/${state.config.maxParallel} active`;
+  rs.title = manual ? 'Nothing starts on its own. Use ▶ Now or "Work on this now" to start a ticket.' : '';
+  document.getElementById('btnPause').hidden = manual;
+  document.getElementById('btnResume').hidden = manual;
+  document.getElementById('btnPause').disabled = r.paused;
+  document.getElementById('btnResume').disabled = !r.paused;
+  const ss = document.getElementById('syncState');
+  ss.innerHTML = r.syncing ? 'Syncing…' : r.lastSyncError ? `<span class="ev-error">Sync failed</span>` : `Last sync: ${esc(ago(r.lastSyncAt))}`;
+  ss.title = r.lastSyncError || `Board ${state.config.boardId}, every ${state.config.pollIntervalMinutes} min`;
+  document.getElementById('cost').textContent = `$${state.totals.costUsd} · autonomy: ${state.config.autonomy}`;
+  renderQuestions();
+  renderTickets();
+  renderDetail();
+  document.getElementById('events').innerHTML = state.events.map((e) =>
+    `<li class="ev-${e.level}"><span class="muted">${esc(fmtTime(e.at))}</span> ${e.ticketKey ? `<b>${esc(e.ticketKey)}</b> ` : ''}${esc(e.message)}</li>`).join('');
+}
+
+function renderQuestions() {
+  const box = document.getElementById('questions');
+  const active = document.activeElement;
+  const focusId = active && active.dataset && active.dataset.qid;
+  const sel = focusId ? [active.selectionStart, active.selectionEnd] : null;
+  const open = state.questions.filter((q) => !q.answeredAt);
+  document.getElementById('qCount').textContent = open.length ? `(${open.length} open)` : '';
+  if (!state.questions.length) { box.innerHTML = '<div class="empty">Nothing needs your input right now 🎉</div>'; return; }
+  // Group by ticket so a ticket's leftovers can be dismissed in one go.
+  const groups = [];
+  for (const q of state.questions) {
+    let g = groups.find((x) => x.key === q.ticketKey);
+    if (!g) groups.push((g = { key: q.ticketKey, items: [] }));
+    g.items.push(q);
+  }
+  box.innerHTML = groups.map((g) => {
+    const t = state.tickets.find((x) => x.key === g.key);
+    const openNb = g.items.filter((q) => !q.answeredAt && !q.blocking).length;
+    const header = `<div style="display:flex;justify-content:space-between;align-items:center;margin:4px 0 6px">
+      <b class="small">${esc(g.key)}${t && t.status === 'done' ? ' <span class="muted">· done, follow-ups</span>' : ''}</b>
+      ${openNb >= 2 ? `<button class="small" data-dismiss="${esc(g.key)}">Dismiss all (${openNb})</button>` : ''}</div>`;
+    return header + g.items.map((q) => questionHtml(q, t)).join('');
+  }).join('');
+  if (focusId) {
+    const el = box.querySelector(`textarea[data-qid="${CSS.escape(focusId)}"]`);
+    if (el) { el.focus(); if (sel) el.setSelectionRange(sel[0], sel[1]); }
+  }
+}
+
+function questionHtml(q, t) {
+  {
+    const kindLabel = q.blocking ? '<span style="color:var(--warn)">blocking</span>' : t && t.status === 'done' ? 'follow-up' : 'FYI / review';
+    const head = `<div class="small muted">${esc(STAGE_LABEL[q.stage] || q.stage)} · ${kindLabel} · ${esc(ago(q.createdAt))}</div>`;
+    const body = `<div style="margin:6px 0"><b>${esc(q.question)}</b></div>${q.context ? `<div class="small muted">${esc(q.context)}</div>` : ''}${q.recommendation ? `<div class="small" style="margin-top:4px">💡 Recommendation: ${esc(q.recommendation)}</div>` : ''}`;
+    if (q.answeredAt) return `<div class="q answered">${head}${body}<div class="small" style="margin-top:6px">✔ ${esc(q.answer)}</div></div>`;
+    const opts = q.options.length ? `<div class="opts">${q.options.map((o, i) => `<button data-answer="${esc(q.id)}" data-i="${i}">${esc(o)}</button>`).join('')}</div>` : '';
+    const free = q.kind === 'agent' ? `<div class="row"><textarea data-qid="${esc(q.id)}" placeholder="Your answer…">${esc(drafts[q.id] || '')}</textarea></div>
+      <div class="row"><button class="primary" data-send="${esc(q.id)}">Answer</button>${q.blocking ? '' : `<button data-ack="${esc(q.id)}">OK, continue</button>`}</div>` : '';
+    return `<div class="q ${q.blocking ? 'blocking' : ''}">${head}${t ? `<div class="small muted">${esc(t.summary)}</div>` : ''}${body}${opts}${free}</div>`;
+  }
+}
+
+function stagesHtml(t) {
+  const idx = STAGES.indexOf(t.stage);
+  return `<div class="stages">${STAGES.map((s, i) => {
+    const cls = i < idx || (t.status === 'done' && s === 'done') ? 'past' : i === idx ? `cur st-${t.status}` : '';
+    return `<span class="stage ${cls}">${STAGE_LABEL[s]}</span>`;
+  }).join('')}</div>`;
+}
+
+function actionsHtml(t) {
+  const b = (act, label, extra = '') => `<button data-act="${act}" data-key="${esc(t.key)}" ${extra}>${label}</button>`;
+  const out = [];
+  if (!t.running && !['done'].includes(t.status)) out.push(b('work', '▶ Now'));
+  if (['failed', 'interrupted', 'skipped'].includes(t.status)) out.push(b('retry', '↻ Retry'));
+  if (t.status === 'blocked') out.push(b('ignore-deps', 'Ignore dependencies'));
+  if (!['done', 'skipped'].includes(t.status)) out.push(b('skip', 'Skip', 'class="danger"'));
+  return `<div class="actions">${out.join('')}</div>`;
+}
+
+function renderTickets() {
+  const tb = document.getElementById('tickets');
+  if (!state.tickets.length) { tb.innerHTML = `<tr><td colspan="5" class="empty">No tickets yet. They appear here after the board is synced.</td></tr>`; return; }
+  tb.innerHTML = state.tickets.map((t) => `
+    <tr class="ticket ${selected === t.key ? 'selected' : ''}" data-key="${esc(t.key)}">
+      <td class="muted small">${t.order ?? ''}${t.pinnedAt ? ' 📌' : ''}</td>
+      <td><a class="key" href="${esc(t.url)}" target="_blank" rel="noopener">${esc(t.key)}</a> <span class="small muted">${esc(t.priority)}</span>
+        <div>${esc(t.summary)}</div>
+        ${t.dependsOn.length ? `<div class="small muted">⛓ waiting for: ${t.dependsOn.map(esc).join(', ')}${t.ignoreDependencies ? ' (ignored)' : ''}</div>` : ''}
+        ${t.contextStale ? `<div class="small" style="color:var(--warn)">Updated in Jira after the context was collected</div>` : ''}</td>
+      <td>${stagesHtml(t)}</td>
+      <td><span class="badge st-${t.status}">${STATUS_LABEL[t.status] || t.status}</span>
+        ${t.statusReason ? `<div class="reason">${esc(t.statusReason)}</div>` : ''}
+        ${t.activity ? `<div class="activity">${esc(t.activity)}</div>` : ''}</td>
+      <td>${actionsHtml(t)}</td>
+    </tr>`).join('');
+}
+
+function renderDetail() {
+  const el = document.getElementById('detail');
+  const t = selected && state.tickets.find((x) => x.key === selected);
+  if (!t) { el.hidden = true; return; }
+  el.hidden = false;
+  const keepLog = el.querySelector('#log')?.textContent;
+  const noteDraft = el.querySelector('#note')?.value || '';
+  const noteFocused = document.activeElement?.id === 'note';
+  logStage = logStage || (t.stage === 'done' || t.stage === 'context' ? 'verify' : t.stage);
+  el.innerHTML = `
+    <div style="display:flex;justify-content:space-between;gap:8px;align-items:start;flex-wrap:wrap">
+      <div><h2 style="margin-bottom:4px">${esc(t.key)} — ${esc(t.summary)}</h2>
+        <div class="small muted">Jira: ${esc(t.jiraStatus)} · ${esc(t.issueType || '')} · repo: ${esc(t.repo || '—')} · branch: ${esc(t.branch || '—')} · exploration: ${esc(t.explorationPath || '—')} ${t.specPath ? `· spec: ${esc(t.specPath)}` : `· change: ${esc(t.changeName || '—')}`} · cost: $${t.costUsd}</div>
+        ${t.worktree ? `<div class="small muted">directory: <code>${esc(t.worktree)}</code></div>` : ''}</div>
+      <div class="actions">
+        <select id="rerunStage">${['context', 'explore', 'plan', 'implement', 'verify'].map((s) => `<option value="${s}">${STAGE_LABEL[s]}</option>`).join('')}</select>
+        <button data-act="rerun" data-key="${esc(t.key)}">Re-run from this stage</button>
+        <button id="closeDetail">Close</button>
+      </div>
+    </div>
+    ${t.lastSummary ? `<p><b>Last summary:</b> ${esc(t.lastSummary)}</p>` : ''}
+    ${t.externalBlockers.length ? `<p class="small">🚧 Blockers outside your board: ${t.externalBlockers.map((b) => `${esc(b.key)} (${esc(b.status || '?')}) ${esc(b.summary || '')}`).join('; ')}</p>` : ''}
+    <div class="grid">
+      <div>
+        <h2>Decisions made automatically (${t.decisions.length})</h2>
+        ${t.decisions.length ? `<ul class="plain small">${t.decisions.map((d) => `<li><b>${esc(d.topic)}:</b> ${esc(d.decision)}<div class="muted">${esc(d.rationale)} · ${esc(STAGE_LABEL[d.stage] || d.stage)}</div></li>`).join('')}</ul>` : '<div class="muted small">—</div>'}
+        <h2 style="margin-top:16px">Add a note / correction</h2>
+        <textarea id="note" placeholder="A note the agent takes into account on its next run (e.g. 'use Y instead of X')">${esc(noteDraft)}</textarea>
+        <div style="margin-top:6px"><button class="primary" id="addNote">Add note</button></div>
+        ${t.notes.length ? `<ul class="plain small" style="margin-top:8px">${t.notes.map((n) => `<li>${esc(n.text)} <span class="muted">${esc(ago(n.at))}</span></li>`).join('')}</ul>` : ''}
+        <h2 style="margin-top:16px">History</h2>
+        <ul class="plain small">${t.history.slice().reverse().map((h) => `<li><span class="muted">${esc(fmtDate(h.at))}</span> ${esc(STAGE_LABEL[h.stage] || h.stage)} → <b>${esc(STATUS_LABEL[h.status] || h.status)}</b> ${esc(h.message)}</li>`).join('')}</ul>
+      </div>
+      <div>
+        <div class="tabs">${['explore', 'plan', 'implement', 'verify'].map((s) => `<button data-log="${s}" class="${logStage === s ? 'active' : ''}">${STAGE_LABEL[s]} log</button>`).join('')}<button data-log="context" class="${logStage === 'context' ? 'active' : ''}">Ticket context</button></div>
+        <pre id="log">${esc(keepLog || 'loading…')}</pre>
+      </div>
+    </div>`;
+  if (noteFocused) el.querySelector('#note').focus();
+}
+
+async function loadLog() {
+  if (!selected) return;
+  const path = logStage === 'context' ? `/api/tickets/${encodeURIComponent(selected)}/context` : `/api/tickets/${encodeURIComponent(selected)}/log?stage=${logStage}`;
+  const text = await (await fetch(path)).text();
+  const pre = document.getElementById('log');
+  if (!pre) return;
+  const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;
+  pre.textContent = text;
+  if (atBottom && logStage !== 'context') pre.scrollTop = pre.scrollHeight;
+}
+
+document.addEventListener('click', async (e) => {
+  const el = e.target.closest('button, tr.ticket, a');
+  if (!el) return;
+  if (el.tagName === 'A') return;
+  try {
+    if (el.id === 'btnPause') return api('/api/control', { action: 'pause' });
+    if (el.id === 'btnResume') return api('/api/control', { action: 'resume' });
+    if (el.id === 'btnStop') { if (confirm('Interrupt running stages and pause?')) return api('/api/control', { action: 'stop' }); return; }
+    if (el.id === 'btnSync') return api('/api/control', { action: 'sync' });
+    if (el.id === 'closeDetail') { selected = null; logStage = null; return render(); }
+    if (el.id === 'addNote') { const text = document.getElementById('note').value.trim(); if (!text) return; await api(`/api/tickets/${encodeURIComponent(selected)}/note`, { text }); document.getElementById('note').value = ''; return; }
+    if (el.dataset.log) { logStage = el.dataset.log; render(); return loadLog(); }
+    if (el.dataset.answer) { const q = state.questions.find((x) => x.id === el.dataset.answer); return api(`/api/questions/${q.id}/answer`, { answer: q.options[Number(el.dataset.i)] }); }
+    if (el.dataset.send) { const v = (drafts[el.dataset.send] || '').trim(); if (!v) return toast('The answer is empty'); await api(`/api/questions/${el.dataset.send}/answer`, { answer: v }); delete drafts[el.dataset.send]; return; }
+    if (el.dataset.ack) return api(`/api/questions/${el.dataset.ack}/answer`, { acknowledge: true });
+    if (el.dataset.dismiss) { if (!confirm(`Dismiss all non-blocking questions for ${el.dataset.dismiss}? Blocking questions stay.`)) return; return api(`/api/tickets/${encodeURIComponent(el.dataset.dismiss)}/dismiss-questions`); }
+    if (el.dataset.act) {
+      e.stopPropagation();
+      const key = el.dataset.key, act = el.dataset.act;
+      if (act === 'skip' && !confirm(`Skip ${key}?`)) return;
+      if (act === 'rerun') { const stage = document.getElementById('rerunStage').value; const resets = (state.config.resetStages || []).includes(stage);
+        if (!confirm(`Re-run ${key} from the "${STAGE_LABEL[stage]}" stage?` + (resets ? `\n\nIts branch is reset to where it started, so earlier commits by the agent are dropped from it (a backup ref is kept).` : ''))) return; return api(`/api/tickets/${encodeURIComponent(key)}/rerun`, { stage }); }
+      const r = await api(`/api/tickets/${encodeURIComponent(key)}/${act}`, act === 'work' ? { preempt: document.getElementById('workPreempt').checked } : {});
+      if (act === 'work') workNotice(r.ticket);
+      return;
+    }
+    if (el.tagName === 'TR' && el.dataset.key) { selected = selected === el.dataset.key ? null : el.dataset.key; logStage = null; render(); loadLog(); }
+  } catch (err) { /* toast already shown */ }
+});
+document.addEventListener('input', (e) => { if (e.target.dataset && e.target.dataset.qid) drafts[e.target.dataset.qid] = e.target.value; });
+document.getElementById('workForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const key = document.getElementById('workKey').value.trim();
+  if (!key) return;
+  const r = await api('/api/tickets', { key, workOn: true, preempt: document.getElementById('workPreempt').checked }).catch(() => null);
+  if (r) workNotice(r.ticket);
+  document.getElementById('workKey').value = '';
+});
+
+const es = new EventSource('/api/events');
+es.addEventListener('change', () => refresh());
+setInterval(() => { const t = selected && state?.tickets.find((x) => x.key === selected); if (t?.running && logStage !== 'context') loadLog(); }, 3000);
+refresh();
+</script>
+</body>
+</html>

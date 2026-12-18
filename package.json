@@ -1,0 +1,23 @@
+{
+  "name": "auto-engineer",
+  "version": "0.1.0",
+  "description": "Local automation that works your Jira tickets through a spec-driven flow (OpenSpec or a lighter spec + TDD flow) with Claude Code, with a local dashboard for status, control and questions.",
+  "type": "module",
+  "private": true,
+  "bin": {
+    "auto-engineer": "bin/auto-engineer.mjs"
+  },
+  "engines": {
+    "node": ">=23.6"
+  },
+  "scripts": {
+    "start": "node src/cli.ts start",
+    "demo": "node src/cli.ts demo",
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "typescript": "^5.9.3"
+  }
+}

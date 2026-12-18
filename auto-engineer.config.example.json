@@ -1,0 +1,60 @@
+{
+  "server": { "host": "127.0.0.1", "port": 4317 },
+  "dataDir": ".auto-engineer",
+
+  "jira": {
+    "baseUrl": "https://your-site.atlassian.net",
+    "email": "you@example.com",
+    "boardId": 123,
+    "jql": "assignee = currentUser() AND statusCategory != Done",
+    "pollIntervalMinutes": 15,
+    "dependencyLinkTypes": [
+      { "name": "Blocks", "waitsOn": "inward" },
+      { "name": "Dependency", "waitsOn": "outward" }
+    ],
+    "maxAttachmentMB": 10,
+    "fetchLinkedIssues": true,
+    "fetchConfluencePages": true
+  },
+
+  "repositories": [
+    {
+      "name": "backend",
+      "path": "~/Codebase/backend",
+      "baseBranch": "main",
+      "match": { "projects": ["ABC"], "components": ["api"], "labels": ["backend"] }
+    },
+    {
+      "name": "frontend",
+      "path": "~/Codebase/frontend",
+      "baseBranch": "main",
+      "match": { "components": ["web"], "labels": ["frontend"] }
+    }
+  ],
+  "defaultRepository": "backend",
+
+  "git": {
+    "useWorktrees": false,
+    "branchTemplate": "{key}",
+    "stackOnDependencies": true,
+    "commitAfterVerify": true
+  },
+
+  "claude": {
+    "command": "claude",
+    "model": "opus",
+    "permissionMode": "acceptEdits",
+    "stageTimeoutMinutes": 60,
+    "maxBudgetUsdPerStage": 15
+  },
+
+  "workflow": {
+    "mode": "auto",
+    "specTool": "openspec",
+    "maxParallel": 1,
+    "autonomy": "balanced",
+    "verifyFixAttempts": 2,
+    "archiveAfterVerify": false,
+    "initOpenSpecIfMissing": "ask"
+  }
+}
