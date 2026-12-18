@@ -136,6 +136,7 @@ export class ClaudeCliRunner implements AgentRunner {
     ];
     if (req.resumeSessionId) args.push('--resume', req.resumeSessionId);
     if (c.model) args.push('--model', c.model);
+    if (c.effort) args.push('--effort', c.effort);
     if (c.maxBudgetUsdPerStage) args.push('--max-budget-usd', String(c.maxBudgetUsdPerStage));
     const allowed = [...new Set([...c.allowedTools, ...(c.extraAllowedTools ?? [])])];
     if (allowed.length) args.push('--allowed-tools', allowed.join(','));

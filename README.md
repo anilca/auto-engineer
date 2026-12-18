@@ -152,6 +152,7 @@ See [auto-engineer.config.example.json](auto-engineer.config.example.json) for a
 | `jira.pollIntervalMinutes` | Automatic sync interval |
 | `repositories[]` | `name`, `path`, `baseBranch`, `match` |
 | `claude.model`, `claude.maxBudgetUsdPerStage`, `claude.stageTimeoutMinutes` | Model, budget and time limit per stage |
+| `claude.effort` | Reasoning effort for every stage: `low`, `medium`, `high`, `xhigh` or `max`. Unset, your Claude Code settings decide (`effortLevel`, including per-model `modelSettings`) |
 | `claude.permissionMode`, `claude.allowedTools`, `claude.disallowedTools` | The agent's permissions in headless mode. Lists in your config **replace** the defaults |
 | `claude.extraAllowedTools` | Tools added on top of the default `allowedTools` (e.g. `"Bash(./gradlew *)"`, read-only MCP tools) |
 | `git.useWorktrees`, `git.branchTemplate` | Default: no worktrees, branch name `{key}` |

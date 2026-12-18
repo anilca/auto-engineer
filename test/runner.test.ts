@@ -68,6 +68,12 @@ test('extraAllowedTools are appended to the default allowed tools', () => {
   assert.equal(allowed.filter((a) => a === 'Read').length, 1);
 });
 
+test('effort is passed only when configured', () => {
+  assert.equal(new ClaudeCliRunner(cfg.claude).buildArgs(req()).includes('--effort'), false);
+  const args = new ClaudeCliRunner({ ...cfg.claude, effort: 'xhigh' }).buildArgs(req());
+  assert.equal(args[args.indexOf('--effort') + 1], 'xhigh');
+});
+
 test('read-only folders are added and every file edit under them is denied', async () => {
   const { args } = await run('ok', { readOnlyDirs: ['/code/backend/'] });
   const addDirs = args.flatMap((a, i) => (args[i - 1] === '--add-dir' ? [a] : []));

@@ -53,6 +53,8 @@ export interface Config {
   claude: {
     command: string;
     model?: string;
+    /** Reasoning effort passed as --effort. Unset: Claude Code's own settings decide. */
+    effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
     permissionMode: 'acceptEdits' | 'auto' | 'bypassPermissions' | 'dontAsk' | 'default';
     allowedTools: string[];
     /** Appended to allowedTools (lists in the config file replace the defaults; this one adds to them). */
@@ -207,6 +209,9 @@ export function buildConfig(raw: unknown, configDir: string, opts: { requireJira
   if (cfg.workflow.maxParallel < 1) errors.push('workflow.maxParallel must be >= 1');
   if (!['auto', 'manual'].includes(cfg.workflow.mode)) errors.push('workflow.mode must be auto|manual');
   if (!['openspec', 'pocock'].includes(cfg.workflow.specTool)) errors.push('workflow.specTool must be openspec|pocock');
+  if (cfg.claude.effort !== undefined && !['low', 'medium', 'high', 'xhigh', 'max'].includes(cfg.claude.effort)) {
+    errors.push('claude.effort must be low|medium|high|xhigh|max');
+  }
   if (!['low', 'balanced', 'high'].includes(cfg.workflow.autonomy)) errors.push('workflow.autonomy must be low|balanced|high');
   if (errors.length) throw new ConfigError('Invalid config:\n  - ' + errors.join('\n  - '));
   return cfg;
