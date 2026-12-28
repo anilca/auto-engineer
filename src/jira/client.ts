@@ -28,7 +28,20 @@ export interface JiraRemoteLink {
   application?: { name?: string; type?: string };
 }
 
-/** The subset of Jira operations auto-engineer needs (read-only). Injectable for tests/demo. */
+export interface NewIssue {
+  projectKey: string;
+  issueType: string;
+  summary: string;
+  description: string;
+  parentKey?: string;
+  assigneeAccountId?: string;
+}
+
+/**
+ * The subset of Jira operations auto-engineer needs. Everything is read-only except createIssue and
+ * linkIssues, which only run when actions.createTickets is enabled and you confirm in the dashboard.
+ * Injectable for tests/demo.
+ */
 export interface JiraApi {
   readonly baseUrl: string;
   boardIssues(boardId: number, jql: string, fields: string[]): Promise<JiraIssue[]>;
@@ -39,6 +52,10 @@ export interface JiraApi {
   searchIssues(jql: string, fields: string[], max: number): Promise<JiraIssue[]>;
   download(url: string, maxBytes: number): Promise<Buffer | null>;
   confluencePage(id: string): Promise<{ title: string; body: string } | null>;
+  myAccountId(): Promise<string>;
+  createIssue(issue: NewIssue): Promise<{ key: string }>;
+  /** "inwardKey <outward phrase> outwardKey", e.g. type Blocks: inwardKey blocks outwardKey. */
+  linkIssues(type: string, inwardKey: string, outwardKey: string): Promise<void>;
 }
 
 export class JiraError extends Error {
@@ -85,6 +102,47 @@ export class JiraClient implements JiraApi {
 
   private async json<T>(path: string): Promise<T> {
     return (await this.request(path)).json() as Promise<T>;
+  }
+
+  private async post<T>(path: string, body: unknown): Promise<T> {
+    const res = await fetch(this.baseUrl + path, {
+      method: 'POST',
+      headers: { Authorization: this.auth, Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(60_000),
+    });
+    const text = await res.text();
+    if (!res.ok) {
+      let msg = text.slice(0, 500);
+      try {
+        const j = JSON.parse(text);
+        msg = [...(j.errorMessages ?? []), ...Object.entries(j.errors ?? {}).map(([k, v]) => `${k}: ${v}`)].join('; ') || msg;
+      } catch {}
+      throw new JiraError(res.status, `Jira ${res.status} for POST ${path}: ${msg}`);
+    }
+    return (text ? JSON.parse(text) : {}) as T;
+  }
+
+  async myAccountId(): Promise<string> {
+    return (await this.json<{ accountId: string }>('/rest/api/3/myself')).accountId;
+  }
+
+  async createIssue(i: NewIssue): Promise<{ key: string }> {
+    // API v2 takes the description as plain text (v3 would need Atlassian Document Format).
+    const fields: Record<string, unknown> = {
+      project: { key: i.projectKey },
+      issuetype: { name: i.issueType },
+      summary: i.summary,
+      description: i.description,
+    };
+    if (i.parentKey) fields.parent = { key: i.parentKey };
+    if (i.assigneeAccountId) fields.assignee = { accountId: i.assigneeAccountId };
+    const r = await this.post<{ key: string }>('/rest/api/2/issue', { fields });
+    return { key: r.key };
+  }
+
+  async linkIssues(type: string, inwardKey: string, outwardKey: string): Promise<void> {
+    await this.post('/rest/api/2/issueLink', { type: { name: type }, inwardIssue: { key: inwardKey }, outwardIssue: { key: outwardKey } });
   }
 
   async boardIssues(boardId: number, jql: string, fields: string[]): Promise<JiraIssue[]> {

@@ -53,6 +53,10 @@
     "maxBudgetUsdPerStage": 15
   },
 
+  "actions": {
+    "createTickets": { "enabled": false, "issueType": "Task", "sameParent": true, "assignToMe": true },
+    "pullRequests": { "enabled": false, "draft": true, "provider": "auto" }
+  },
   "workflow": {
     "mode": "auto",
     "specTool": "openspec",

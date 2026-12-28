@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { buildConfig } from '../src/config.ts';
 import { Store } from '../src/store.ts';
-import { Orchestrator } from '../src/orchestrator.ts';
+import { Orchestrator, type WorkspaceOps } from '../src/orchestrator.ts';
 import { FakeAgent, FakeJira, type FakeIssueSpec, type Script } from '../src/demo.ts';
 
 process.env.AUTO_ENGINEER_QUIET = '1';
@@ -22,7 +22,7 @@ export function makeRepo(dir: string, name = 'repo', openspec = true): string {
   return repo;
 }
 
-export function setup(specs: FakeIssueSpec[], script: Script = () => ({}), over: Record<string, any> = {}, delayMs = 0) {
+export function setup(specs: FakeIssueSpec[], script: Script = () => ({}), over: Record<string, any> = {}, delayMs = 0, ws: Partial<WorkspaceOps> = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'ae-test-'));
   const repo = makeRepo(dir);
   const cfg = buildConfig(
@@ -33,7 +33,7 @@ export function setup(specs: FakeIssueSpec[], script: Script = () => ({}), over:
   const jira = new FakeJira(structuredClone(specs));
   const agent = new FakeAgent(script, delayMs);
   const store = new Store(join(dir, 'data', 'state.json'));
-  const orch = new Orchestrator(cfg, store, jira, agent);
+  const orch = new Orchestrator(cfg, store, jira, agent, ws);
   const drain = async () => {
     for (let i = 0; i < 100; i++) {
       orch.tick();

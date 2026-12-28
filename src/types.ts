@@ -77,6 +77,8 @@ export interface Ticket {
   baseRef?: string;
   /** Spec file written by the plan stage in the pocock flow (outside the repository). */
   specPath?: string;
+  /** Pull request opened from the dashboard (actions.pullRequests). */
+  pullRequestUrl?: string;
   /** Exploration notes written by the explore stage (in the ticket context folder). */
   explorationPath?: string;
 
@@ -113,11 +115,20 @@ export interface Question {
   answeredAt?: string;
   /** Internal questions are answered by the orchestrator itself (e.g. repo choice). */
   kind?: 'agent' | 'repo' | 'openspec-init';
+  /** The agent's proposal for a separate ticket, when the question is about work outside this ticket. */
+  ticketDraft?: TicketDraft;
+  /** Key of the Jira ticket created from this question (actions.createTickets). */
+  createdTicket?: string;
   /**
    * Set when the question was closed without a real answer: the user acknowledged or dismissed it,
    * or a re-run superseded it. Such questions are never passed to the agent as user input.
    */
   closed?: 'acknowledged' | 'dismissed' | 'superseded';
+}
+
+export interface TicketDraft {
+  summary: string;
+  description: string;
 }
 
 /** True when the user actually answered (not acknowledged, dismissed or superseded). */

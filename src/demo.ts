@@ -1,7 +1,7 @@
 // In-memory Jira + scripted agent, used by `auto-engineer demo` and the tests.
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { JiraApi, JiraComment, JiraIssue, JiraRemoteLink } from './jira/client.ts';
+import type { JiraApi, JiraComment, JiraIssue, JiraRemoteLink, NewIssue } from './jira/client.ts';
 import type { AgentRequest, AgentResult, AgentRunner, StageOutcome } from './agent/runner.ts';
 
 const adf = (text: string) => ({ type: 'doc', version: 1, content: text.split('\n\n').map((p) => ({ type: 'paragraph', content: [{ type: 'text', text: p }] })) });
@@ -83,6 +83,22 @@ export class FakeJira implements JiraApi {
   async confluencePage(): Promise<null> {
     return null;
   }
+  created: NewIssue[] = [];
+  links: { type: string; inward: string; outward: string }[] = [];
+  async myAccountId(): Promise<string> {
+    return 'me-123';
+  }
+  async createIssue(i: NewIssue): Promise<{ key: string }> {
+    const project = i.projectKey;
+    const n = 900 + this.created.length + 1;
+    const key = `${project}-${n}`;
+    this.created.push(i);
+    this.issues.set(key, { key, summary: i.summary, description: i.description, parent: i.parentKey, onBoard: false });
+    return { key };
+  }
+  async linkIssues(type: string, inward: string, outward: string): Promise<void> {
+    this.links.push({ type, inward, outward });
+  }
 }
 
 export type Script = (req: AgentRequest, stage: string, key: string, call: number) => Partial<StageOutcome> & { error?: string; status?: StageOutcome['status'] };
@@ -151,6 +167,8 @@ export const demoScript: Script = (req, stage, key, call) => {
       questions: [
         { question: 'Should the export stream rows (no size limit) or be capped at 10k rows with pagination?', context: 'The ticket says "CSV is enough" but does not mention volume; production has ~2M customers.', options: ['Stream all rows', 'Cap at 10k + pagination'], recommendation: 'Stream all rows', blocking: true },
         { question: 'Use ";" as delimiter for German Excel compatibility?', options: [], recommendation: 'Keep ","', blocking: false },
+        { question: 'The admin UI needs an "Export" button for this endpoint. Handle it in a separate frontend ticket?', context: 'The button lives in the frontend repository, which is read-only for this ticket.', options: ['Yes, separate ticket', 'Not needed'], recommendation: 'Yes, separate ticket', blocking: false,
+          ticketDraft: { summary: 'Admin UI: add an Export button for the customer export', description: 'Why\nDEMO-1 adds GET /api/customers/export. Admins need a way to trigger it.\n\nWhat\n- Add an "Export" button to the customer list.\n- Download the CSV from the new endpoint.\n\nAcceptance criteria\n- Clicking Export downloads the CSV.\n\nOut of scope\n- Export filters.' } },
       ],
       decisions: [{ topic: 'Endpoint path', decision: 'GET /api/customers/export', rationale: 'Matches existing REST naming in the customers module.' }],
     };

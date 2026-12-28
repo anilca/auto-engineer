@@ -9,6 +9,7 @@ export interface OutcomeQuestion {
   options?: string[];
   recommendation?: string;
   blocking: boolean;
+  ticketDraft?: { summary: string; description: string };
 }
 
 export interface StageOutcome {
@@ -37,6 +38,12 @@ export const OUTCOME_SCHEMA = {
           options: { type: 'array', items: { type: 'string' } },
           recommendation: { type: 'string' },
           blocking: { type: 'boolean', description: 'true only if you cannot responsibly continue without the answer.' },
+          ticketDraft: {
+            type: 'object',
+            description: 'Only for work outside this ticket (another repository, a follow-up): a draft the user can turn into a separate Jira ticket.',
+            properties: { summary: { type: 'string' }, description: { type: 'string' } },
+            required: ['summary', 'description'],
+          },
         },
         required: ['question', 'blocking'],
       },
@@ -105,6 +112,9 @@ export function parseOutcome(value: unknown): StageOutcome | null {
           options: Array.isArray(q.options) ? q.options.map(String) : [],
           recommendation: q.recommendation,
           blocking: q.blocking !== false,
+          ticketDraft: q.ticketDraft && typeof q.ticketDraft.summary === 'string' && q.ticketDraft.summary.trim()
+            ? { summary: q.ticketDraft.summary.trim(), description: String(q.ticketDraft.description ?? '') }
+            : undefined,
         }))
       : [],
     decisions: Array.isArray(o.decisions)

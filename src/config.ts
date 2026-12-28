@@ -76,6 +76,28 @@ export interface Config {
     stageTimeoutMinutes: number;
     extraArgs: string[];
   };
+  /**
+   * Outward actions, all off by default. When on, they still only run when you click the
+   * button in the dashboard and confirm the preview; nothing is created or pushed on its own.
+   */
+  actions: {
+    createTickets: {
+      enabled: boolean;
+      /** Jira project for new tickets; default: the project of the ticket the question came from. */
+      projectKey?: string;
+      issueType: string;
+      /** Put the new ticket under the same parent (epic) as the original ticket. */
+      sameParent: boolean;
+      assignToMe: boolean;
+    };
+    pullRequests: {
+      enabled: boolean;
+      /** Open pull requests as drafts. */
+      draft: boolean;
+      /** "auto" picks GitHub (gh CLI) or Azure DevOps (az CLI) from the origin URL. */
+      provider: 'auto' | 'github' | 'azure-devops';
+    };
+  };
   workflow: {
     /**
      * "auto": tickets are picked up and worked in order automatically.
@@ -130,6 +152,10 @@ const DEFAULTS = {
     disallowedTools: ['Bash(git push*)', 'Bash(git checkout*)', 'Bash(git switch*)', 'Bash(git reset --hard*)', 'AskUserQuestion'],
     stageTimeoutMinutes: 60,
     extraArgs: [] as string[],
+  },
+  actions: {
+    createTickets: { enabled: false, issueType: 'Task', sameParent: true, assignToMe: true },
+    pullRequests: { enabled: false, draft: true, provider: 'auto' },
   },
   workflow: {
     mode: 'auto',
@@ -204,6 +230,7 @@ export function buildConfig(raw: unknown, configDir: string, opts: { requireJira
     defaultRepository: merged.defaultRepository,
     git: merged.git,
     claude: merged.claude,
+    actions: merged.actions,
     workflow: { ...merged.workflow, pocockSkillsDir: rel(String(merged.workflow.pocockSkillsDir)) },
   };
 
@@ -223,6 +250,9 @@ export function buildConfig(raw: unknown, configDir: string, opts: { requireJira
   if (cfg.workflow.maxParallel < 1) errors.push('workflow.maxParallel must be >= 1');
   if (!['auto', 'manual'].includes(cfg.workflow.mode)) errors.push('workflow.mode must be auto|manual');
   if (!['openspec', 'pocock'].includes(cfg.workflow.specTool)) errors.push('workflow.specTool must be openspec|pocock');
+  if (!['auto', 'github', 'azure-devops'].includes(cfg.actions.pullRequests.provider)) {
+    errors.push('actions.pullRequests.provider must be auto|github|azure-devops');
+  }
   if (cfg.claude.effort !== undefined && !['low', 'medium', 'high', 'xhigh', 'max'].includes(cfg.claude.effort)) {
     errors.push('claude.effort must be low|medium|high|xhigh|max');
   }
