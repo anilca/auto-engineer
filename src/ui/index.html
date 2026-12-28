@@ -115,6 +115,11 @@
 </main>
 <div class="toast" id="toast"></div>
 
+<dialog id="actionDialog" style="max-width:720px;width:92vw;border:1px solid var(--border);border-radius:10px;background:var(--panel);color:var(--text)">
+  <h2 style="margin-top:0"></h2>
+  <div class="dlg-body" style="display:grid;gap:8px"></div>
+  <div class="actions" style="margin-top:12px;justify-content:flex-end"><button id="dlgCancel">Cancel</button><button id="dlgConfirm" class="primary"></button></div>
+</dialog>
 <script>
 const STAGES = ['context', 'explore', 'plan', 'implement', 'verify', 'done'];
 const STAGE_LABEL = { context: 'Context', explore: 'Explore', plan: 'Plan', implement: 'Implement', verify: 'Verify', done: 'Done' };
@@ -211,7 +216,7 @@ function questionHtml(q, t) {
     if (q.answeredAt) return `<div class="q answered">${head}${body}<div class="small" style="margin-top:6px">✔ ${esc(q.answer)}</div></div>`;
     const opts = q.options.length ? `<div class="opts">${q.options.map((o, i) => `<button data-answer="${esc(q.id)}" data-i="${i}">${esc(o)}</button>`).join('')}</div>` : '';
     const free = q.kind === 'agent' ? `<div class="row"><textarea data-qid="${esc(q.id)}" placeholder="Your answer…">${esc(drafts[q.id] || '')}</textarea></div>
-      <div class="row"><button class="primary" data-send="${esc(q.id)}">Answer</button>${q.blocking ? '' : `<button data-ack="${esc(q.id)}">OK, continue</button>`}</div>` : '';
+      <div class="row"><button class="primary" data-send="${esc(q.id)}">Answer</button>${q.blocking ? '' : `<button data-ack="${esc(q.id)}">OK, continue</button>`}${state.config.actions?.createTickets ? `<button data-newticket="${esc(q.id)}" title="Draft a separate Jira ticket for this; you review it before anything is created">${q.ticketDraft ? '🎫 Create proposed ticket…' : '🎫 Create ticket…'}</button>` : ''}</div>` : '';
     return `<div class="q ${q.blocking ? 'blocking' : ''}">${head}${t ? `<div class="small muted">${esc(t.summary)}</div>` : ''}${body}${opts}${free}</div>`;
   }
 }
@@ -269,6 +274,7 @@ function renderDetail() {
       <div class="actions">
         <select id="rerunStage">${['context', 'explore', 'plan', 'implement', 'verify'].map((s) => `<option value="${s}">${STAGE_LABEL[s]}</option>`).join('')}</select>
         <button data-act="rerun" data-key="${esc(t.key)}">Re-run from this stage</button>
+        ${t.pullRequestUrl ? `<a class="small" href="${esc(t.pullRequestUrl)}" target="_blank" rel="noopener">Pull request ↗</a>` : state.config.actions?.pullRequests && t.branch && !t.running && ['implement', 'verify', 'done'].includes(t.stage) ? `<button id="openPr" data-key="${esc(t.key)}">Open pull request…</button>` : ''}
         <button id="closeDetail">Close</button>
       </div>
     </div>
@@ -319,6 +325,10 @@ document.addEventListener('click', async (e) => {
     if (el.dataset.answer) { const q = state.questions.find((x) => x.id === el.dataset.answer); return api(`/api/questions/${q.id}/answer`, { answer: q.options[Number(el.dataset.i)] }); }
     if (el.dataset.send) { const v = (drafts[el.dataset.send] || '').trim(); if (!v) return toast('The answer is empty'); await api(`/api/questions/${el.dataset.send}/answer`, { answer: v }); delete drafts[el.dataset.send]; return; }
     if (el.dataset.ack) return api(`/api/questions/${el.dataset.ack}/answer`, { acknowledge: true });
+    if (el.dataset.newticket) return openTicketDialog(el.dataset.newticket);
+    if (el.id === 'openPr') return openPrDialog(el.dataset.key);
+    if (el.id === 'dlgCancel') return document.getElementById('actionDialog').close();
+    if (el.id === 'dlgConfirm') return confirmDialog(el);
     if (el.dataset.dismiss) { if (!confirm(`Dismiss all non-blocking questions for ${el.dataset.dismiss}? Blocking questions stay.`)) return; return api(`/api/tickets/${encodeURIComponent(el.dataset.dismiss)}/dismiss-questions`); }
     if (el.dataset.act) {
       e.stopPropagation();
@@ -342,6 +352,61 @@ document.getElementById('workForm').addEventListener('submit', async (e) => {
   if (r) workNotice(r.ticket);
   document.getElementById('workKey').value = '';
 });
+
+// ---- outward actions: always a preview first; nothing is created or pushed until "Create"/"Open" is clicked
+let dialogAction = null;
+function showDialog(title, html, confirmLabel, action) {
+  const d = document.getElementById('actionDialog');
+  d.querySelector('h2').textContent = title;
+  d.querySelector('.dlg-body').innerHTML = html;
+  const btn = document.getElementById('dlgConfirm');
+  btn.textContent = confirmLabel; btn.disabled = false;
+  dialogAction = action;
+  d.showModal();
+}
+async function confirmDialog(btn) {
+  if (!dialogAction) return;
+  btn.disabled = true;
+  try { await dialogAction(); document.getElementById('actionDialog').close(); } catch (e) { btn.disabled = false; }
+}
+async function getJson(path) {
+  const res = await fetch(path); const data = await res.json().catch(() => ({}));
+  if (!res.ok) { toast(data.error || `Error ${res.status}`); throw new Error(data.error); }
+  return data;
+}
+async function openTicketDialog(qid) {
+  const d = await getJson(`/api/questions/${encodeURIComponent(qid)}/ticket-draft`);
+  const q = state.questions.find((x) => x.id === qid);
+  showDialog('Create a Jira ticket', `
+    <div class="small muted">Project ${esc(d.projectKey)} · ${esc(d.issueType)} · from a question on ${esc(q?.ticketKey || '')}. Review and edit; nothing is created until you click Create.</div>
+    <label class="small">Summary<input id="dlgSummary" type="text" style="width:100%" value="${esc(d.summary)}"></label>
+    <label class="small">Description<textarea id="dlgDescription" style="width:100%;min-height:220px">${esc(d.description)}</textarea></label>
+    <label class="small">Link to ${esc(q?.ticketKey || '')}
+      <select id="dlgLink">
+        <option value="relates">relates to it</option>
+        <option value="blocks">blocks it (must be done first)</option>
+        <option value="blocked-by">is blocked by it</option>
+        <option value="none">no link</option>
+      </select></label>`, 'Create ticket', async () => {
+    const r = await api(`/api/questions/${encodeURIComponent(qid)}/ticket`, {
+      summary: document.getElementById('dlgSummary').value, description: document.getElementById('dlgDescription').value, link: document.getElementById('dlgLink').value });
+    toast(`Created ${r.key}`);
+  });
+}
+async function openPrDialog(key) {
+  const d = await getJson(`/api/tickets/${encodeURIComponent(key)}/pull-request-draft`);
+  showDialog(`Open a pull request for ${key}`, `
+    <div class="small muted">${d.provider ? (d.provider === 'github' ? 'GitHub (gh CLI)' : 'Azure DevOps (az CLI)') : '<span class="ev-error">Unknown provider: set actions.pullRequests.provider</span>'} · pushes <code>${esc(d.source)}</code> to origin (never forced), then opens the pull request. Nothing runs until you click Open.</div>
+    <label class="small">Target branch<input id="dlgTarget" type="text" value="${esc(d.target)}"></label>
+    <label class="small">Title<input id="dlgTitle" type="text" style="width:100%" value="${esc(d.title)}"></label>
+    <label class="small">Description<textarea id="dlgBody" style="width:100%;min-height:220px">${esc(d.body)}</textarea></label>
+    <label class="small"><input id="dlgDraft" type="checkbox" ${d.draft ? 'checked' : ''}> Draft pull request</label>`, 'Push and open pull request', async () => {
+    const r = await api(`/api/tickets/${encodeURIComponent(key)}/pull-request`, {
+      target: document.getElementById('dlgTarget').value, title: document.getElementById('dlgTitle').value,
+      body: document.getElementById('dlgBody').value, draft: document.getElementById('dlgDraft').checked });
+    toast(`Pull request opened: ${r.url}`);
+  });
+}
 
 const es = new EventSource('/api/events');
 es.addEventListener('change', () => refresh());

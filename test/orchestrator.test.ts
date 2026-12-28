@@ -106,7 +106,8 @@ test('demo board: ordering, blocking question, resume, dependency stacking, exte
   assert.equal(t('DEMO-1').decisions[0].topic, 'Endpoint path');
 
   const open = store.openQuestions('DEMO-1');
-  assert.equal(open.length, 2);
+  assert.equal(open.length, 3);
+  assert.equal(open.filter((q) => q.ticketDraft).length, 1, 'one demo question proposes a separate ticket');
   const blocking = open.find((q) => q.blocking)!;
   orch.answer(blocking.id, 'Stream all rows');
   assert.notEqual(t('DEMO-1').status, 'awaiting_input');
@@ -123,8 +124,8 @@ test('demo board: ordering, blocking question, resume, dependency stacking, exte
   // DEMO-5 failed mid-implement with uncommitted files: they were saved as a WIP commit on its own branch before switching.
   assert.match(execFileSync('git', ['log', '--oneline', 'DEMO-5'], { cwd: t('DEMO-5').worktree! }).toString(), /DEMO-5: WIP/);
 
-  // Non-blocking question stays open but does not block.
-  assert.equal(store.openQuestions('DEMO-1').length, 1);
+  // Non-blocking questions stay open but do not block.
+  assert.equal(store.openQuestions('DEMO-1').length, 2);
 
   // External blocker: ignore it and the ticket runs.
   orch.ignoreDependencies('DEMO-4');

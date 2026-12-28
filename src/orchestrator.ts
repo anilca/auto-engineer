@@ -1,7 +1,7 @@
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Config } from './config.ts';
-import type { AgentStage, Question, Stage, Ticket, TicketStatus } from './types.ts';
+import type { AgentStage, Question, Stage, Ticket, TicketDraft, TicketStatus } from './types.ts';
 import { STAGES, isUserAnswer } from './types.ts';
 import { Store, now } from './store.ts';
 import type { JiraApi, JiraIssue } from './jira/client.ts';
@@ -11,7 +11,8 @@ import { computePlan, extractDependencies } from './deps.ts';
 import type { AgentRunner } from './agent/runner.ts';
 import { contextExplorationPath, contextSpecPath, relatedRepositories, stagePrompt, systemPrompt } from './agent/prompts.ts';
 import { flavorOf, type SpecFlavor } from './agent/flavor.ts';
-import { commitAll, hasOpenSpec, prepareWorkspace, resetTicketBranch, selectRepository } from './workspace.ts';
+import { commitAll, git, hasOpenSpec, prepareWorkspace, resetTicketBranch, selectRepository } from './workspace.ts';
+import { createPullRequest, detectProvider, originUrl, pushBranch, type PrProvider } from './pullRequest.ts';
 
 const BOARD_FIELDS = ['summary', 'status', 'priority', 'issuelinks', 'labels', 'components', 'issuetype', 'created', 'updated'];
 const NEXT: Record<AgentStage, Stage> = { explore: 'plan', plan: 'implement', implement: 'verify', verify: 'done' };
@@ -23,6 +24,20 @@ export interface WorkspaceOps {
   resetBranch: typeof resetTicketBranch;
   hasOpenSpec: typeof hasOpenSpec;
   commitAll: typeof commitAll;
+  originUrl: typeof originUrl;
+  pushBranch: typeof pushBranch;
+  createPullRequest: typeof createPullRequest;
+}
+
+export type TicketLink = 'blocks' | 'blocked-by' | 'relates' | 'none';
+
+export interface PullRequestDraft {
+  provider: PrProvider | null;
+  source: string;
+  target: string;
+  title: string;
+  body: string;
+  draft: boolean;
 }
 
 export class Orchestrator {
@@ -45,7 +60,7 @@ export class Orchestrator {
     this.store = store;
     this.jira = jira;
     this.agent = agent;
-    this.ws = { prepare: prepareWorkspace, resetBranch: resetTicketBranch, hasOpenSpec, commitAll, ...ws };
+    this.ws = { prepare: prepareWorkspace, resetBranch: resetTicketBranch, hasOpenSpec, commitAll, originUrl, pushBranch, createPullRequest, ...ws };
     this.flavor = flavorOf(cfg.workflow.specTool);
   }
 
@@ -395,7 +410,7 @@ export class Orchestrator {
       for (const d of o.decisions) x.decisions.push({ ...d, stage, at: now() });
     });
     for (const q of o.questions) {
-      this.store.addQuestion({ ticketKey: key, stage, kind: 'agent', question: q.question, context: q.context, options: q.options ?? [], recommendation: q.recommendation, blocking: q.blocking });
+      this.store.addQuestion({ ticketKey: key, stage, kind: 'agent', question: q.question, context: q.context, options: q.options ?? [], recommendation: q.recommendation, blocking: q.blocking, ...(q.ticketDraft ? { ticketDraft: q.ticketDraft } : {}) });
     }
     if (o.status === 'needs_input' && !o.questions.some((q) => q.blocking)) {
       this.store.addQuestion({ ticketKey: key, stage, kind: 'agent', question: `The agent needs input to continue: ${o.summary}`, options: [], blocking: true });
@@ -605,6 +620,94 @@ export class Orchestrator {
     const n = this.store.closeQuestions(ids, 'dismissed');
     if (n) this.store.log('info', `dismissed ${n} non-blocking question(s)`, key);
     return n;
+  }
+
+  // ---------------------------------------------------------------- outward actions (opt-in)
+
+  /** Draft for a Jira ticket from a question: the agent's ticketDraft, or one built from the question. */
+  ticketDraft(questionId: string): TicketDraft & { projectKey: string; issueType: string } {
+    const q = this.store.state.questions[questionId];
+    if (!q) throw new Error(`unknown question ${questionId}`);
+    const t = this.mustGet(q.ticketKey);
+    const raised = `Raised while working on ${t.key} (${t.summary}).`;
+    const draft: TicketDraft = q.ticketDraft
+      ? { summary: q.ticketDraft.summary, description: q.ticketDraft.description.includes(t.key) ? q.ticketDraft.description : `${q.ticketDraft.description}\n\n${raised}` }
+      : {
+          summary: q.question.length > 120 ? q.question.slice(0, 117) + '…' : q.question,
+          description: [raised, q.question, q.context, q.recommendation ? `Recommendation: ${q.recommendation}` : ''].filter(Boolean).join('\n\n'),
+        };
+    const a = this.cfg.actions.createTickets;
+    return { ...draft, projectKey: a.projectKey || t.key.split('-')[0], issueType: a.issueType };
+  }
+
+  /**
+   * Creates a Jira ticket for a question (only with actions.createTickets.enabled; the dashboard shows the
+   * draft first). The question is then answered with the new key, so the decision is in answers.md.
+   */
+  async createTicketFromQuestion(questionId: string, input: { summary: string; description: string; link: TicketLink }): Promise<{ key: string; url: string }> {
+    const a = this.cfg.actions.createTickets;
+    if (!a.enabled) throw new Error('creating tickets is turned off (actions.createTickets.enabled)');
+    const q = this.store.state.questions[questionId];
+    if (!q) throw new Error(`unknown question ${questionId}`);
+    if (q.answeredAt) throw new Error('question already answered');
+    const summary = input.summary.trim();
+    if (!summary) throw new Error('summary is empty');
+    const t = this.mustGet(q.ticketKey);
+    const draft = this.ticketDraft(questionId);
+    let parentKey: string | undefined;
+    if (a.sameParent) parentKey = (await this.jira.issue(t.key)).fields.parent?.key;
+    const assigneeAccountId = a.assignToMe ? await this.jira.myAccountId() : undefined;
+    const { key } = await this.jira.createIssue({ projectKey: draft.projectKey, issueType: a.issueType, summary, description: input.description.trim(), parentKey, assigneeAccountId });
+    const url = `${this.jira.baseUrl}/browse/${key}`;
+    this.store.log('info', `created ${key} in Jira: ${summary}${parentKey ? ` (under ${parentKey})` : ''}`, t.key);
+    try {
+      if (input.link === 'blocks') await this.jira.linkIssues('Blocks', key, t.key);
+      else if (input.link === 'blocked-by') await this.jira.linkIssues('Blocks', t.key, key);
+      else if (input.link === 'relates') await this.jira.linkIssues('Relates', key, t.key);
+    } catch (e) {
+      this.store.log('warn', `${key} created, but linking it to ${t.key} failed: ${(e as Error).message}`, t.key);
+    }
+    this.store.update((s) => void (s.questions[questionId].createdTicket = key));
+    this.answer(questionId, `Created ${key} for this: ${summary}`);
+    return { key, url };
+  }
+
+  /** Default title, body and branches for a ticket's pull request (shown in the dashboard before anything runs). */
+  async pullRequestDraft(key: string): Promise<PullRequestDraft> {
+    const t = this.mustGet(key);
+    const repo = this.cfg.repositories.find((r) => r.name === t.repo);
+    if (!repo || !t.branch) throw new Error(`${key} has no branch yet`);
+    const p = this.cfg.actions.pullRequests;
+    const provider = p.provider === 'auto' ? detectProvider(await this.ws.originUrl(repo.path).catch(() => '')) : p.provider;
+    const target = (t.baseRef ?? repo.baseBranch).replace(/^origin\//, '');
+    const decisions = t.decisions.filter((d) => d.stage !== 'context').slice(-10).map((d) => `- **${d.topic}:** ${d.decision}`);
+    const body = [`Jira: ${t.url}`, t.lastSummary ?? '', decisions.length ? `**Decisions made along the way**\n\n${decisions.join('\n')}` : ''].filter(Boolean).join('\n\n');
+    return { provider, source: t.branch, target, title: `${t.key}: ${t.summary}`, body, draft: p.draft };
+  }
+
+  /** Pushes the ticket branch and opens a pull request (only with actions.pullRequests.enabled, after you confirm). */
+  async openPullRequest(key: string, input: { title: string; body: string; target: string; draft: boolean }): Promise<string> {
+    if (!this.cfg.actions.pullRequests.enabled) throw new Error('opening pull requests is turned off (actions.pullRequests.enabled)');
+    const t = this.mustGet(key);
+    if (this.running.has(key)) throw new Error(`${key} is running; wait until the stage finishes`);
+    if (t.pullRequestUrl) throw new Error(`${key} already has a pull request: ${t.pullRequestUrl}`);
+    const d = await this.pullRequestDraft(key);
+    if (!d.provider) throw new Error('cannot tell whether origin is GitHub or Azure DevOps; set actions.pullRequests.provider');
+    const repo = this.cfg.repositories.find((r) => r.name === t.repo)!;
+    // Uncommitted work only matters where this ticket's branch is checked out (its worktree, or the shared checkout
+    // while it is on this branch); in a shared checkout another ticket's changes are not this ticket's business.
+    const dir = this.cfg.git.useWorktrees && t.worktree ? t.worktree : repo.path;
+    const checkedOut = dir !== repo.path || (await git(repo.path, ['rev-parse', '--abbrev-ref', 'HEAD'])) === t.branch;
+    if (checkedOut && (await git(dir, ['status', '--porcelain']))) throw new Error(`${key} has uncommitted changes in ${dir}; commit or discard them first`);
+    const target = input.target.trim() || d.target;
+    const ahead = Number(await git(repo.path, ['rev-list', '--count', `${target}..${d.source}`]).catch(() => '1'));
+    if (ahead === 0) throw new Error(`${d.source} has no commits that are not on ${target}`);
+    await this.ws.pushBranch(repo.path, d.source);
+    this.store.log('info', `pushed ${d.source} to origin`, key);
+    const url = await this.ws.createPullRequest(d.provider, repo.path, { source: d.source, target, title: input.title.trim() || d.title, body: input.body, draft: input.draft });
+    this.store.setTicket(key, { pullRequestUrl: url });
+    this.store.log('info', `opened ${input.draft ? 'draft ' : ''}pull request ${url}`, key);
+    return url;
   }
 
   answer(id: string, answer: string): Question {

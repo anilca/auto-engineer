@@ -195,6 +195,8 @@ async function main(): Promise<void> {
           repositories: [{ name: 'demo-repo', path: repo, baseBranch: 'main' }],
           git: { commitAfterVerify: true },
           workflow: { mode: values.manual ? 'manual' : 'auto', specTool: (values['spec-tool'] as SpecTool | undefined) ?? 'openspec' },
+          // Safe to show here: the fake Jira only records new tickets, and pull requests are simulated below.
+          actions: { createTickets: { enabled: true }, pullRequests: { enabled: true } },
         },
         dir,
         { requireJira: false },
@@ -204,7 +206,11 @@ async function main(): Promise<void> {
       process.env.GIT_COMMITTER_NAME ??= 'auto-engineer demo';
       process.env.GIT_COMMITTER_EMAIL ??= 'demo@local';
       console.log(`demo data in ${dir}`);
-      const orch = new Orchestrator(cfg, new Store(join(cfg.dataDir, 'state.json')), new FakeJira(structuredClone(DEMO_ISSUES)), new FakeAgent(demoScript, 4000));
+      const orch = new Orchestrator(cfg, new Store(join(cfg.dataDir, 'state.json')), new FakeJira(structuredClone(DEMO_ISSUES)), new FakeAgent(demoScript, 4000), {
+        originUrl: async () => 'https://github.com/example/demo-repo.git',
+        pushBranch: async () => {},
+        createPullRequest: async (_p, _r, pr) => `https://github.com/example/demo-repo/pull/${pr.source}`,
+      });
       return serve(orch);
     }
     case 'init': {

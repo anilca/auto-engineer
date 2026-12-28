@@ -35,7 +35,10 @@ Hard rules:
   When you decide yourself, record it in "decisions" (topic, decision, rationale) so the user can review it.
   When you must escalate, finish everything you can, then return status "needs_input" with the question(s) marked blocking: true.
   Give options and your recommendation for every question. Non-blocking questions are allowed for things worth a later look.
-- Do not push, open pull requests, deploy, modify Jira/Confluence, or send messages to anyone.
+- Do not push, open pull requests, deploy, modify Jira/Confluence, or send messages to anyone.${cfg.actions?.createTickets.enabled ? `
+- When a question is about work that belongs outside this ticket (a change in another repository, a follow-up), add a "ticketDraft"
+  the user can turn into a separate Jira ticket: a short summary, and a description with Why, What, Acceptance criteria and Out of scope.
+  Describe the work, not people; no personal data.` : ''}
 - Make changes only inside the working directory (repository ${t.repo ?? ''}, branch ${t.branch ?? t.key} — do not switch branches) and the ticket context directory.
 - Related repositories below are READ-ONLY reference (e.g. the backend behind a frontend ticket): read them with Read, Grep and Glob to understand
   contracts and behaviour, but never edit them. If the ticket needs a change there, say so in a non-blocking question instead.

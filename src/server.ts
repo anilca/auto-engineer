@@ -101,6 +101,7 @@ export function snapshot(orch: Orchestrator) {
       mode: orch.cfg.workflow.mode,
       resetStages: (['context', 'explore', 'plan', 'implement', 'verify'] as const).filter((s) => orch.resetsBranch(s)),
       pollIntervalMinutes: orch.cfg.jira.pollIntervalMinutes,
+      actions: { createTickets: orch.cfg.actions.createTickets.enabled, pullRequests: orch.cfg.actions.pullRequests.enabled },
     },
     tickets,
     questions,
@@ -148,6 +149,8 @@ export function createAppServer(orch: Orchestrator): Server {
           const stage = String(url.searchParams.get('stage') ?? orch.store.ticket(parts[2])?.stage ?? 'plan').replace(/\W/g, '');
           return send(res, 200, readableLog(tail(join(ticketDir(parts[2]), 'logs', `${stage}.log`), 256_000)) || '(no log yet)', 'text/plain');
         }
+        if (parts[0] === 'api' && parts[1] === 'questions' && parts[2] && parts[3] === 'ticket-draft') return send(res, 200, orch.ticketDraft(parts[2]));
+        if (parts[0] === 'api' && parts[1] === 'tickets' && parts[2] && parts[3] === 'pull-request-draft') return send(res, 200, await orch.pullRequestDraft(parts[2]));
         if (parts[0] === 'api' && parts[1] === 'tickets' && parts[2] && parts[3] === 'context') {
           const f = join(ticketDir(parts[2]), 'context', 'ticket.md');
           return send(res, 200, existsSync(f) ? readFileSync(f, 'utf8') : '(context not collected yet)', 'text/plain');
@@ -195,9 +198,18 @@ export function createAppServer(orch: Orchestrator): Server {
             return send(res, 200, { ok: true, dismissed });
           }
           case 'rerun': await orch.rerunFrom(key, String(body.stage) as Stage); break;
+          case 'pull-request': {
+            const url = await orch.openPullRequest(key, { title: String(body.title ?? ''), body: String(body.body ?? ''), target: String(body.target ?? ''), draft: body.draft !== false });
+            return send(res, 200, { ok: true, url });
+          }
           default: throw new HttpError(404, 'unknown ticket action');
         }
         return send(res, 200, { ok: true });
+      }
+      if (parts[0] === 'api' && parts[1] === 'questions' && parts[2] && parts[3] === 'ticket') {
+        const link = ['blocks', 'blocked-by', 'relates', 'none'].includes(body.link) ? body.link : 'relates';
+        const r = await orch.createTicketFromQuestion(parts[2], { summary: String(body.summary ?? ''), description: String(body.description ?? ''), link });
+        return send(res, 200, { ok: true, ...r });
       }
       if (parts[0] === 'api' && parts[1] === 'questions' && parts[2] && parts[3] === 'answer') {
         if (body.acknowledge) orch.acknowledge(parts[2]);
