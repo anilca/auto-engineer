@@ -316,8 +316,10 @@ export class Orchestrator {
     const managed = Object.values(this.store.state.tickets).map((x) => x.branch).filter((b): b is string => !!b);
     const firstTime = !t.branch;
     const ws = await this.ws.prepare(this.cfg, repo, t, baseRef, managed);
-    this.store.setTicket(key, { repo: repo.name, worktree: ws.worktree, branch: ws.branch, ...(firstTime ? { baseRef: baseRef ?? repo.baseBranch } : {}) });
-    if (firstTime) this.store.log('info', `branch ${ws.branch} in ${ws.worktree}${baseRef ? ` (based on ${baseRef})` : ''}`, key);
+    const startedFrom = ws.baseRef ?? baseRef ?? repo.baseBranch;
+    this.store.setTicket(key, { repo: repo.name, worktree: ws.worktree, branch: ws.branch, ...(firstTime || ws.baseRef ? { baseRef: startedFrom } : {}) });
+    if (ws.warning) this.store.log('warn', ws.warning, key);
+    if (firstTime) this.store.log('info', `branch ${ws.branch} in ${ws.worktree} (based on ${startedFrom})`, key);
     return true;
   }
 
@@ -568,7 +570,9 @@ export class Orchestrator {
       }
     }
     const idx = STAGES.indexOf(stage);
-    const stale = this.store.openQuestions(key).filter((q) => q.kind === 'agent' && STAGES.indexOf(q.stage) >= idx).map((q) => q.id);
+    // Agent questions from this stage on are outdated; an open repository question is asked again with the current repository list.
+    const stale = this.store.openQuestions(key)
+      .filter((q) => (q.kind === 'agent' && STAGES.indexOf(q.stage) >= idx) || q.kind === 'repo').map((q) => q.id);
     const closed = this.store.closeQuestions(stale, 'superseded');
     if (closed) this.store.log('info', `closed ${closed} open question(s) from the previous attempt`, key);
     const sessions = { ...t.sessions };

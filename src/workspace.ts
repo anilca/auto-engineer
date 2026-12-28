@@ -53,6 +53,34 @@ export function branchName(cfg: Config, t: Ticket): string {
 export interface Workspace {
   worktree: string;
   branch: string;
+  /** Ref a newly created branch was based on (e.g. origin/main). Unset when the branch already existed. */
+  baseRef?: string;
+  warning?: string;
+}
+
+/**
+ * Returns the freshest ref to start a ticket branch from. For the repository's base branch it first
+ * runs `git fetch origin <baseBranch>` (when git.fetchBaseBranch is on) and uses origin/<baseBranch>,
+ * so a stale local main/master doesn't matter. Other refs (a dependency's branch) are returned as is.
+ * If the fetch fails (offline, no remote, no credentials) it falls back to what is there and says so.
+ */
+export async function latestBase(cfg: Config, repo: RepositoryConfig, base: string): Promise<{ ref: string; warning?: string }> {
+  const remoteRef = `origin/${repo.baseBranch}`;
+  if (base !== repo.baseBranch && base !== remoteRef) return { ref: base };
+  if (!cfg.git.fetchBaseBranch) return { ref: base };
+  if (!(await gitOk(repo.path, ['remote', 'get-url', 'origin']))) return { ref: repo.baseBranch }; // local-only repository
+  let warning: string | undefined;
+  try {
+    await exec('git', ['fetch', '--quiet', 'origin', repo.baseBranch], {
+      cwd: repo.path, timeout: 120_000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+    });
+  } catch (e) {
+    warning = `could not fetch ${repo.baseBranch} in ${repo.name} (${(e as Error).message.split('\n')[0].slice(0, 160)})`;
+  }
+  if (await gitOk(repo.path, ['rev-parse', '--verify', '--quiet', `refs/remotes/${remoteRef}^{commit}`])) {
+    return { ref: remoteRef, warning: warning && `${warning}; using the last fetched ${remoteRef}` };
+  }
+  return { ref: repo.baseBranch, warning: warning && `${warning}; using the local ${repo.baseBranch}` };
 }
 
 /**
@@ -69,8 +97,10 @@ export async function prepareWorkspace(
   if (!existsSync(repo.path)) throw new Error(`repository path does not exist: ${repo.path}`);
   if (!(await gitOk(repo.path, ['rev-parse', '--git-dir']))) throw new Error(`not a git repository: ${repo.path}`);
   const branch = t.branch ?? branchName(cfg, t);
-  const base = baseRef ?? repo.baseBranch;
   const branchExists = await gitOk(repo.path, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`]);
+  // A new branch starts from the latest base (fetched); an existing one is left as it is.
+  const fresh = branchExists ? null : await latestBase(cfg, repo, baseRef ?? repo.baseBranch);
+  const created = fresh ? { baseRef: fresh.ref, warning: fresh.warning } : {};
 
   if (!cfg.git.useWorktrees) {
     const current = await git(repo.path, ['rev-parse', '--abbrev-ref', 'HEAD']);
@@ -84,9 +114,9 @@ export async function prepareWorkspace(
         await git(repo.path, ['commit', '-m', `${current}: WIP (auto-engineer switched to ${branch})`]);
       }
       if (branchExists) await git(repo.path, ['checkout', branch]);
-      else await git(repo.path, ['checkout', '-b', branch, base]);
+      else await git(repo.path, ['checkout', '--no-track', '-b', branch, fresh!.ref]);
     }
-    return { worktree: repo.path, branch };
+    return { worktree: repo.path, branch, ...created };
   }
 
   const worktree = t.worktree ?? join(cfg.dataDir, 'worktrees', repo.name, t.key);
@@ -94,8 +124,8 @@ export async function prepareWorkspace(
   mkdirSync(join(cfg.dataDir, 'worktrees', repo.name), { recursive: true });
   await git(repo.path, ['worktree', 'prune']);
   if (branchExists) await git(repo.path, ['worktree', 'add', worktree, branch]);
-  else await git(repo.path, ['worktree', 'add', '-b', branch, worktree, base]);
-  return { worktree, branch };
+  else await git(repo.path, ['worktree', 'add', '--no-track', '-b', branch, worktree, fresh!.ref]);
+  return { worktree, branch, ...created };
 }
 
 /**
@@ -111,6 +141,7 @@ export async function resetTicketBranch(
 ): Promise<string | null> {
   if (!t.branch) return null;
   if (!(await gitOk(repo.path, ['rev-parse', '--verify', '--quiet', `refs/heads/${t.branch}`]))) return null;
+  baseRef = (await latestBase(cfg, repo, baseRef)).ref;
   const backup = `refs/auto-engineer/backups/${t.key}/${new Date().toISOString().replace(/[:.]/g, '-')}`;
   await git(repo.path, ['update-ref', backup, `refs/heads/${t.branch}`]);
 

@@ -39,6 +39,7 @@
     "useWorktrees": false,
     "branchTemplate": "{key}",
     "stackOnDependencies": true,
+    "fetchBaseBranch": true,
     "commitAfterVerify": true,
     "changeHistoryDays": 90,
     "maxHistoryCommits": 30

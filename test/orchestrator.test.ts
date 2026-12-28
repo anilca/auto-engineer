@@ -520,3 +520,24 @@ test('code change collection can be turned off', async () => {
   await drain();
   assert.equal(existsSync(join(cfg.dataDir, 'tickets', 'NH-1', 'context', 'changes.md')), false);
 });
+
+test('re-running a ticket that waits for a repository asks again with the current repository list', async () => {
+  const { orch, drain, t, cfg, dir, store } = setup([{ key: 'RQ-1', summary: 'x' }]);
+  cfg.repositories.push({ name: 'other', path: makeRepo(dir, 'other'), baseBranch: 'main', match: {} } as any);
+  await orch.sync();
+  await drain();
+  assert.equal(t('RQ-1').status, 'awaiting_input');
+  const first = store.openQuestions('RQ-1').find((q) => q.kind === 'repo')!;
+  assert.deepEqual(first.options, ['repo', 'other']);
+  cfg.repositories.push({ name: 'docs', path: makeRepo(dir, 'docs'), baseBranch: 'main', match: {} } as any);
+  await orch.rerunFrom('RQ-1', 'context');
+  await drain();
+  const open = store.openQuestions('RQ-1').filter((q) => q.kind === 'repo');
+  assert.equal(open.length, 1);
+  assert.notEqual(open[0].id, first.id);
+  assert.deepEqual(open[0].options, ['repo', 'other', 'docs']);
+  orch.answer(open[0].id, 'docs');
+  await drain();
+  assert.equal(t('RQ-1').repo, 'docs');
+  assert.equal(t('RQ-1').status, 'done', t('RQ-1').statusReason);
+});

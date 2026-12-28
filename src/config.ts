@@ -51,6 +51,8 @@ export interface Config {
     branchTemplate: string;
     /** Base a dependent ticket's branch on its (single) dependency's branch. */
     stackOnDependencies: boolean;
+    /** Fetch origin/<baseBranch> before creating a ticket branch (or resetting it on a re-run) and start from it. */
+    fetchBaseBranch: boolean;
     /**
      * Commits from the last N days in every configured repository are written to context/changes.md:
      * commits that mention the ticket, its parent, siblings or linked issues, plus recent commits on each base branch. 0 = off.
@@ -113,7 +115,7 @@ const DEFAULTS = {
     fetchSiblings: true,
     maxSiblings: 30,
   },
-  git: { useWorktrees: false, branchTemplate: '{key}', stackOnDependencies: true, commitAfterVerify: true, changeHistoryDays: 90, maxHistoryCommits: 30 },
+  git: { useWorktrees: false, branchTemplate: '{key}', stackOnDependencies: true, fetchBaseBranch: true, commitAfterVerify: true, changeHistoryDays: 90, maxHistoryCommits: 30 },
   claude: {
     command: 'claude',
     permissionMode: 'acceptEdits',
